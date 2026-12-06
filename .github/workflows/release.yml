@@ -1,0 +1,68 @@
+name: Build and Release PlistViewer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release tag and version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag_name }}"
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build PlistViewer.app
+        shell: bash
+        run: |
+          APP_DIR="build/PlistViewer.app"
+          mkdir -p "$APP_DIR/Contents/MacOS"
+          cp Info.plist "$APP_DIR/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.meta.outputs.version }}" "$APP_DIR/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" "$APP_DIR/Contents/Info.plist"
+
+          TARGET_ARCH="$(uname -m)"
+          SDK_VER="$(xcrun --sdk macosx --show-sdk-version)"
+          swiftc -O -target "${TARGET_ARCH}-apple-macosx${SDK_VER}" PlistViewer.swift -o "$APP_DIR/Contents/MacOS/PlistViewer"
+
+          xattr -cr "$APP_DIR"
+          codesign --force --deep --sign - "$APP_DIR"
+
+      - name: Create release ZIP archive
+        shell: bash
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent build/PlistViewer.app "dist/PlistViewer-${{ steps.meta.outputs.tag }}-macos-$(uname -m).zip"
+          shasum -a 256 "dist/PlistViewer-${{ steps.meta.outputs.tag }}-macos-$(uname -m).zip" > "dist/PlistViewer-${{ steps.meta.outputs.tag }}-macos-$(uname -m).zip.sha256"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: PlistViewer ${{ steps.meta.outputs.tag }}
+          files: |
+            dist/*.zip
+            dist/*.sha256
+          generate_release_notes: true
