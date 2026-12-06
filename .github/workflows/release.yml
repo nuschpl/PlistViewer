@@ -14,17 +14,34 @@ on:
 permissions:
   contents: write
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 jobs:
   build-macos:
     runs-on: macos-latest
+    env:
+      GIT_DEFAULT_HASH: sha256
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout SHA-256 repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -b master --object-format=sha256
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            git -c protocol.version=2 fetch --depth=1 origin "refs/tags/${{ github.ref_name }}:refs/tags/${{ github.ref_name }}"
+            git checkout "refs/tags/${{ github.ref_name }}"
+          else
+            git -c protocol.version=2 fetch --depth=1 origin "refs/heads/master:refs/remotes/origin/master"
+            git checkout -B master origin/master
+          fi
 
       - name: Determine release tag and version
         id: meta
         shell: bash
         run: |
+          set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${{ inputs.tag_name }}"
           else
@@ -37,6 +54,7 @@ jobs:
       - name: Build PlistViewer.app
         shell: bash
         run: |
+          set -euo pipefail
           APP_DIR="build/PlistViewer.app"
           mkdir -p "$APP_DIR/Contents/MacOS"
           cp Info.plist "$APP_DIR/Contents/Info.plist"
@@ -53,6 +71,7 @@ jobs:
       - name: Create release ZIP archive
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent build/PlistViewer.app "dist/PlistViewer-${{ steps.meta.outputs.tag }}-macos-$(uname -m).zip"
           shasum -a 256 "dist/PlistViewer-${{ steps.meta.outputs.tag }}-macos-$(uname -m).zip" > "dist/PlistViewer-${{ steps.meta.outputs.tag }}-macos-$(uname -m).zip.sha256"
