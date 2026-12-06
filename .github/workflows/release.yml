@@ -68,13 +68,22 @@ jobs:
           xattr -cr "$APP_DIR"
           codesign --force --deep --sign - "$APP_DIR"
 
-      - name: Create release ZIP archive
+      - name: Create macOS installer (.pkg)
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent build/PlistViewer.app "dist/PlistViewer-${{ steps.meta.outputs.tag }}-macos-$(uname -m).zip"
-          shasum -a 256 "dist/PlistViewer-${{ steps.meta.outputs.tag }}-macos-$(uname -m).zip" > "dist/PlistViewer-${{ steps.meta.outputs.tag }}-macos-$(uname -m).zip.sha256"
+          mkdir -p pkgroot/Applications dist
+          cp -R build/PlistViewer.app pkgroot/Applications/PlistViewer.app
+
+          PKG_NAME="PlistViewer-${{ steps.meta.outputs.tag }}-macos-$(uname -m).pkg"
+          pkgbuild \
+            --root pkgroot \
+            --identifier "pl.nusch.PlistViewer" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --install-location "/" \
+            "dist/${PKG_NAME}"
+
+          shasum -a 256 "dist/${PKG_NAME}" > "dist/${PKG_NAME}.sha256"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -82,6 +91,6 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: PlistViewer ${{ steps.meta.outputs.tag }}
           files: |
-            dist/*.zip
+            dist/*.pkg
             dist/*.sha256
           generate_release_notes: true
