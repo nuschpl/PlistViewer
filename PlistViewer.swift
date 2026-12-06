@@ -99,6 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSOutlineViewDataSourc
             backing: .buffered,
             defer: false
         )
+        // Programmatically created NSWindows default to isReleasedWhenClosed = true:
+        // closing the window would free it while `window` still points at it, and the
+        // next load(url:) (e.g. opening a file from Finder) crashes in objc_retain.
+        window.isReleasedWhenClosed = false
         window.center()
         window.title = "PlistViewer"
 
@@ -147,6 +151,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSOutlineViewDataSourc
         }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { window?.makeKeyAndOrderFront(nil) }
+        return true
+    }
+
     func setupMenu() {
         let mainMenu = NSMenu()
         let appItem = NSMenuItem()
@@ -190,6 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSOutlineViewDataSourc
             window.title = "\(url.lastPathComponent) (\(fmtLabel))"
             outline.reloadData()
             outline.expandItem(newRoot, expandChildren: false)
+            window.makeKeyAndOrderFront(nil)
         } catch {
             NSAlert(error: error).runModal()
         }
